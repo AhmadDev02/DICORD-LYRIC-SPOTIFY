@@ -66,6 +66,72 @@ document.addEventListener('DOMContentLoaded', () => {
   const tokenModal = document.getElementById('token-modal');
   const closeModalBtn = document.getElementById('close-modal-btn');
 
+  const customAlertModal = document.getElementById('custom-alert-modal');
+  const customAlertIconBox = document.getElementById('custom-alert-icon-box');
+  const customAlertIcon = document.getElementById('custom-alert-icon');
+  const customAlertTitle = document.getElementById('custom-alert-title');
+  const customAlertMessage = document.getElementById('custom-alert-message');
+  const customAlertOkBtn = document.getElementById('custom-alert-ok-btn');
+
+  let alertResolve = null;
+
+  function showCustomAlert(message, title = 'Pemberitahuan', type = 'info') {
+    return new Promise((resolve) => {
+      alertResolve = resolve;
+
+      if (customAlertTitle) customAlertTitle.textContent = title;
+      if (customAlertMessage) customAlertMessage.textContent = message;
+
+      if (customAlertIconBox) {
+        customAlertIconBox.className = `custom-alert-icon-box alert-type-${type}`;
+      }
+
+      if (customAlertIcon) {
+        if (type === 'success') customAlertIcon.textContent = '✅';
+        else if (type === 'warning') customAlertIcon.textContent = '⚠️';
+        else if (type === 'error') customAlertIcon.textContent = '❌';
+        else customAlertIcon.textContent = 'ℹ️';
+      }
+
+      if (customAlertModal) customAlertModal.classList.remove('hidden');
+      if (customAlertOkBtn) customAlertOkBtn.focus();
+    });
+  }
+
+  function closeCustomAlert() {
+    if (customAlertModal) customAlertModal.classList.add('hidden');
+    if (alertResolve) {
+      alertResolve();
+      alertResolve = null;
+    }
+  }
+
+  if (customAlertOkBtn) {
+    customAlertOkBtn.addEventListener('click', closeCustomAlert);
+  }
+
+  if (customAlertModal) {
+    customAlertModal.addEventListener('click', (e) => {
+      if (e.target === customAlertModal) {
+        closeCustomAlert();
+      }
+    });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (customAlertModal && !customAlertModal.classList.contains('hidden')) {
+      if (e.key === 'Escape' || e.key === 'Enter') {
+        e.preventDefault();
+        closeCustomAlert();
+      }
+    }
+  });
+
+  // Override window.alert so all alert calls use centered custom modal
+  window.alert = function (message) {
+    showCustomAlert(message, 'Pemberitahuan', 'info');
+  };
+
   if (tokenGuideBtn && tokenModal && closeModalBtn) {
     tokenGuideBtn.addEventListener('click', () => {
       tokenModal.classList.remove('hidden');
@@ -90,14 +156,14 @@ document.addEventListener('DOMContentLoaded', () => {
   saveDiscordTokenBtn.addEventListener('click', async () => {
     const token = discordTokenInput.value.trim();
     if (!token) {
-      alert('Please enter a valid Discord User Token.');
+      showCustomAlert('Please enter a valid Discord User Token.', 'Peringatan Token', 'warning');
       return;
     }
     setSecureToken('discord_token', token);
     clearDiscordTokenBtn.classList.remove('hidden');
     appendLog('[DISCORD] Token saved securely in browser session.', 'success');
     await updateUserBadge(token);
-    alert('Discord Token saved successfully!');
+    showCustomAlert('Discord Token saved successfully!', 'Berhasil Disimpan', 'success');
   });
 
   clearDiscordTokenBtn.addEventListener('click', () => {
@@ -110,7 +176,7 @@ document.addEventListener('DOMContentLoaded', () => {
     stopGatewaySync();
     toggleSyncBtn.checked = false;
     appendLog('[DISCORD] Token removed completely from browser storage.', 'warning');
-    alert('Discord Token cleared!');
+    showCustomAlert('Discord Token cleared!', 'Token Dihapus', 'info');
   });
 
   spotifyLoginBtn.addEventListener('click', () => {
@@ -121,7 +187,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.target.checked) {
       const token = getSecureToken('discord_token');
       if (!token) {
-        alert('Please save your Discord Token first before enabling sync!');
+        showCustomAlert('Please save your Discord Token first before enabling sync!', 'Perhatian', 'warning');
         e.target.checked = false;
         return;
       }
