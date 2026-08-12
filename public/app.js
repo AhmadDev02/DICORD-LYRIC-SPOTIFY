@@ -73,9 +73,48 @@ document.addEventListener('DOMContentLoaded', () => {
   const customAlertMessage = document.getElementById('custom-alert-message');
   const customAlertOkBtn = document.getElementById('custom-alert-ok-btn');
 
+  const toastContainer = document.getElementById('toast-container');
   let alertResolve = null;
 
+  function showToast(message, title = 'Notifikasi', type = 'success', duration = 3800) {
+    if (!toastContainer) return;
+
+    const toast = document.createElement('div');
+    toast.className = `toast-notification toast-${type}`;
+
+    let iconText = '✅';
+    if (type === 'warning') iconText = '⚠️';
+    else if (type === 'error') iconText = '❌';
+    else if (type === 'info') iconText = 'ℹ️';
+
+    toast.innerHTML = `
+      <div class="toast-icon">${iconText}</div>
+      <div class="toast-body">
+        <h4 class="toast-title">${title}</h4>
+        <p class="toast-message">${message}</p>
+      </div>
+      <button class="toast-close-btn" aria-label="Close">&times;</button>
+    `;
+
+    const closeBtn = toast.querySelector('.toast-close-btn');
+    const dismiss = () => {
+      toast.classList.add('hide');
+      setTimeout(() => {
+        if (toast.parentNode) toast.parentNode.removeChild(toast);
+      }, 300);
+    };
+
+    closeBtn.addEventListener('click', dismiss);
+    toastContainer.appendChild(toast);
+
+    if (duration > 0) {
+      setTimeout(dismiss, duration);
+    }
+  }
+
   function showCustomAlert(message, title = 'Pemberitahuan', type = 'info') {
+    showToast(message, title, type);
+
     return new Promise((resolve) => {
       alertResolve = resolve;
 
