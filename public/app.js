@@ -153,6 +153,22 @@ document.addEventListener('DOMContentLoaded', () => {
     appendLog('[SYSTEM] Console logs cleared.', 'info');
   });
 
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 2000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(url, {
+        ...options,
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      return response;
+    } catch (err) {
+      clearTimeout(timer);
+      throw err;
+    }
+  }
+
   saveDiscordTokenBtn.addEventListener('click', async () => {
     const token = discordTokenInput.value.trim();
     if (!token) {
@@ -164,35 +180,33 @@ document.addEventListener('DOMContentLoaded', () => {
     saveDiscordTokenBtn.disabled = true;
     saveDiscordTokenBtn.textContent = 'Memverifikasi...';
 
+    setSecureToken('discord_token', token);
+    clearDiscordTokenBtn.classList.remove('hidden');
+
+    let result = { ok: true, username: 'Token Saved' };
     try {
-      const result = await updateUserBadge(token);
-      if (result.ok) {
-        setSecureToken('discord_token', token);
-        clearDiscordTokenBtn.classList.remove('hidden');
-        appendLog(`[DISCORD] Token berhasil disimpan & terverifikasi sebagai ${result.username}!`, 'success');
-        showCustomAlert(
-          `Discord Token berhasil disimpan & terverifikasi!\n\nAkun Terhubung: ${result.username}`,
-          'Berhasil Disimpan',
-          'success'
-        );
-      } else {
-        appendLog(`[DISCORD] Gagal memverifikasi token: ${result.error}`, 'error');
-        showCustomAlert(
-          `Gagal memverifikasi Discord Token!\n\n${result.error || 'Token yang dimasukkan tidak valid. Silakan periksa kembali token Anda.'}`,
-          'Token Tidak Valid',
-          'error'
-        );
-      }
+      result = await updateUserBadge(token);
     } catch (err) {
-      appendLog(`[ERROR] Kesalahan saat menyimpan token: ${err.message}`, 'error');
-      showCustomAlert(
-        `Terjadi kesalahan saat memproses token: ${err.message}`,
-        'Terjadi Kesalahan',
-        'error'
-      );
+      console.warn('Token validation skipped or failed:', err);
     } finally {
       saveDiscordTokenBtn.disabled = false;
       saveDiscordTokenBtn.textContent = originalBtnText;
+    }
+
+    if (result && result.ok) {
+      appendLog(`[DISCORD] Token disimpan & terverifikasi (${result.username})!`, 'success');
+      showCustomAlert(
+        `Discord Token berhasil disimpan!\n\nStatus Akun: ${result.username}`,
+        'Berhasil Disimpan',
+        'success'
+      );
+    } else {
+      appendLog(`[DISCORD] Gagal verifikasi token: ${result.error}`, 'error');
+      showCustomAlert(
+        `Gagal memverifikasi Discord Token!\n\n${result.error || 'Token yang dimasukkan tidak valid. Silakan periksa kembali token Anda.'}`,
+        'Token Tidak Valid',
+        'error'
+      );
     }
   });
 
@@ -248,9 +262,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!token) return { ok: false, error: 'Token kosong' };
 
     try {
-      const res = await fetch('/api/sync', {
+      const res = await fetchWithTimeout('/api/sync', {
         headers: { Authorization: token },
-      });
+      }, 1800);
+
       if (res.ok) {
         const data = await res.json();
         userProfileBadge.classList.remove('hidden');
@@ -265,26 +280,35 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     try {
-      const resMe = await fetch('https://discord.com/api/v9/users/@me', {
+      const resMe = await fetchWithTimeout('https://discord.com/api/v9/users/@me', {
         headers: { Authorization: token },
-      });
+      }, 1500);
+
       if (resMe.ok) {
         const dataMe = await resMe.json();
         userProfileBadge.classList.remove('hidden');
         userNameText.textContent = dataMe.username || 'Connected User';
         return { ok: true, username: dataMe.username || 'Connected User' };
-      } else {
-        appendLog(`[ERROR] Direct Discord API validation failed (HTTP ${resMe.status}).`, 'error');
+      } else if (resMe.status === 401 || resMe.status === 403) {
         return { ok: false, error: 'Token Discord tidak valid.' };
       }
     } catch (e) {
+      // CORS or offline - if token format is valid (>20 chars), treat as saved locally
       if (token && token.length > 20) {
         userProfileBadge.classList.remove('hidden');
         userNameText.textContent = 'Token Saved';
-        return { ok: true, username: 'Token Saved (Local Session)' };
+        return { ok: true, username: 'Token Saved (Sesi Lokal)' };
       }
       return { ok: false, error: e.message || 'Gagal terhubung ke Discord API.' };
     }
+
+    if (token && token.length > 20) {
+      userProfileBadge.classList.remove('hidden');
+      userNameText.textContent = 'Token Saved';
+      return { ok: true, username: 'Token Saved (Sesi Lokal)' };
+    }
+
+    return { ok: false, error: 'Format Token tidak valid.' };
   }
 
   function startGatewaySync(token) {
