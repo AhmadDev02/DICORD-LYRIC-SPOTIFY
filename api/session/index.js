@@ -1,9 +1,12 @@
 import dotenv from 'dotenv';
 dotenv.config();
-import { destroySession, readSession, sanitizeSessionForClient } from '../../src/session.js';
+import { destroySession, getSessionIdFromReq, readSession, sanitizeSessionForClient } from '../../src/session.js';
+import { removeGatewayClient } from '../../src/discord.js';
 
 export default async function handler(req, res) {
   if (req.method === 'DELETE') {
+    const sid = getSessionIdFromReq(req);
+    removeGatewayClient(sid);
     await destroySession(req, res);
     res.status(200).json({ ok: true });
     return;

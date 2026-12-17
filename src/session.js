@@ -269,6 +269,7 @@ export function sanitizeSessionForClient(sessionData, storage) {
     spotify: {
       connected: spotifyConnected,
       displayName: data.spotifyUser?.displayName || null,
+      warning: data.spotifyUser?.warning || null,
     },
     preferences: {
       offsetMs: Number.isFinite(Number(data.offsetMs)) ? Number(data.offsetMs) : 0,

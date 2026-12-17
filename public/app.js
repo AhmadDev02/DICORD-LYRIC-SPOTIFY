@@ -26,6 +26,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const spotifyDisconnectedView = document.getElementById('spotify-disconnected-view');
   const spotifyConnectedView = document.getElementById('spotify-connected-view');
   const spotifyUsernameText = document.getElementById('spotify-username-text');
+  const spotifyWarningText = document.getElementById('spotify-warning-text');
   const disconnectSpotifyBtn = document.getElementById('disconnect-spotify-btn');
 
   const syncEngineBadge = document.getElementById('sync-engine-badge');
@@ -87,6 +88,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let lastTriggerEl = null;
   let logCount = 0;
 
+  let lastTrackLogId = null;
+  let lastDiagnosticLog = '';
   let currentTrack = null;
   let currentLyrics = [];
   let lastServerProgressMs = 0;
@@ -317,6 +320,14 @@ document.addEventListener('DOMContentLoaded', () => {
     spotifyConnTag.className = `conn-tag ${spotifyConnected ? 'conn-on' : 'conn-off'}`;
     if (spotifyConnected) {
       spotifyUsernameText.textContent = session.spotify.displayName || 'Spotify User';
+      if (session.spotify.warning) {
+        spotifyWarningText.textContent = session.spotify.warning;
+        spotifyWarningText.classList.remove('hidden');
+      } else {
+        spotifyWarningText.classList.add('hidden');
+      }
+    } else {
+      spotifyWarningText.classList.add('hidden');
     }
 
     // Preferences
@@ -483,15 +494,28 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       if (!data.isPlaying || !data.track) {
+        lastTrackLogId = null;
         resetTrackDisplay(
           'Belum Ada Lagu Diputar',
           'Putar musik di Spotify untuk menampilkan lirik dan memperbarui status.',
           'Menunggu lagu diputar di Spotify.'
         );
         lyricsEmptyTitle.textContent = 'Tidak Ada Lagu Aktif';
-        lyricsEmptyDesc.textContent = 'Pastikan Spotify sedang memutar lagu dan integrasi Spotify di Discord atau OAuth Spotify sudah terhubung.';
+        lyricsEmptyDesc.textContent =
+          data.diagnostic ||
+          'Pastikan Spotify sedang memutar lagu dan integrasi Spotify di Discord atau OAuth Spotify sudah terhubung.';
+        if (data.diagnostic && data.diagnostic !== lastDiagnosticLog) {
+          lastDiagnosticLog = data.diagnostic;
+          appendLog(`[DIAGNOSTIC] ${data.diagnostic}`, 'warning');
+        }
         setLyricsViewState('empty');
         return;
+      }
+
+      lastDiagnosticLog = '';
+      if (lastTrackLogId !== data.track.id) {
+        lastTrackLogId = data.track.id;
+        appendLog(`[SPOTIFY] Memutar: ${data.track.title} - ${data.track.artist} (via ${data.playbackSource || 'server'})`, 'success');
       }
 
       currentTrack = data.track;

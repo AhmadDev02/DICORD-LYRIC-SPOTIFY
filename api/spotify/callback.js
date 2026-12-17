@@ -127,6 +127,7 @@ export default async function handler(req, res) {
     }
 
     let displayName = 'Spotify User';
+    let spotifyWarning = null;
     try {
       const userRes = await fetch('https://api.spotify.com/v1/me', {
         headers: { Authorization: `Bearer ${data.access_token}` },
@@ -134,6 +135,11 @@ export default async function handler(req, res) {
       if (userRes.ok) {
         const userData = await userRes.json();
         displayName = userData.display_name || userData.email || displayName;
+      } else if (userRes.status === 403) {
+        spotifyWarning =
+          'Spotify API membalas HTTP 403. Pastikan email akun Spotify Anda sudah ditambahkan di menu Users and Access pada Spotify Developer Dashboard.';
+      } else {
+        spotifyWarning = `Spotify API profil membalas HTTP ${userRes.status}.`;
       }
     } catch (e) {}
 
@@ -144,6 +150,7 @@ export default async function handler(req, res) {
       spotifyExpiresAt: Date.now() + (data.expires_in || 3600) * 1000,
       spotifyUser: {
         displayName,
+        warning: spotifyWarning,
       },
     };
     delete nextSession.spotifyOAuthState;

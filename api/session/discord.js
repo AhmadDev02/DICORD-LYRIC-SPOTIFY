@@ -7,6 +7,7 @@ import {
   sanitizeSessionForClient,
   writeSession,
 } from '../../src/session.js';
+import { removeGatewayClient } from '../../src/discord.js';
 
 const DISCORD_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -14,6 +15,7 @@ const DISCORD_UA =
 export default async function handler(req, res) {
   if (req.method === 'DELETE') {
     const { sessionId, data, storage } = await readSession(req);
+    removeGatewayClient(sessionId);
     if (!data) {
       res.status(200).json({ ok: true, session: sanitizeSessionForClient(null, storage) });
       return;
