@@ -1,4 +1,5 @@
-const lyricsCache = new Map();
+import { getCachedLyrics, setCachedLyrics } from './session.js';
+
 const USER_AGENT = 'DiscordSpotifyLyricStatus/1.0 (https://github.com/AhmadDev02/DICORD-LYRIC-SPOTIFY)';
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
@@ -76,12 +77,13 @@ async function queryGenius(q, durationMs = 180000) {
   return null;
 }
 
-export async function fetchLyrics(track, spotifyToken = '') {
-  if (!track || !track.title) return null;
+export async function fetchLyricsWithSource(track, spotifyToken = '') {
+  if (!track || !track.title) return { source: 'none', lines: null };
 
   const cacheKey = track.id || `${track.title}-${track.artist}`;
-  if (lyricsCache.has(cacheKey)) {
-    return lyricsCache.get(cacheKey);
+  const cached = await getCachedLyrics(cacheKey);
+  if (cached !== undefined) {
+    return cached || { source: 'none', lines: null };
   }
 
   const title = track.title;
@@ -98,7 +100,6 @@ export async function fetchLyrics(track, spotifyToken = '') {
 
   let cleanToken = spotifyToken ? spotifyToken.replace('Bearer ', '').trim() : '';
 
-  // 0. Server App Token Fallback
   if (!cleanToken && process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET) {
     try {
       const credRes = await fetch('https://accounts.spotify.com/api/token', {
@@ -118,7 +119,6 @@ export async function fetchLyrics(track, spotifyToken = '') {
     } catch (e) {}
   }
 
-  // 1. Spotify Official Color-Lyrics API
   if (cleanToken) {
     try {
       if (!trackId || trackId.includes('-') || trackId.length !== 22) {
@@ -160,12 +160,15 @@ export async function fetchLyrics(track, spotifyToken = '') {
             if (lines.length > 0) {
               const hasTimestamps = lines.some((l) => l.ms > 0);
               let finalLines = lines;
+              let source = 'spotify_official';
               if (!isSynced || !hasTimestamps) {
                 const plainText = lines.map((l) => l.text).join('\n');
                 finalLines = convertPlainLyricsToTimed(plainText, durationMs);
+                source = 'spotify_official_auto_timed';
               }
-              lyricsCache.set(cacheKey, finalLines);
-              return finalLines;
+              const payload = { source, lines: finalLines };
+              await setCachedLyrics(cacheKey, payload);
+              return payload;
             }
           }
         }
@@ -173,14 +176,13 @@ export async function fetchLyrics(track, spotifyToken = '') {
     } catch (e) {}
   }
 
-  // 2. Genius Web Search
   const geniusLines = (await queryGenius(fullSearchQuery, durationMs)) || (await queryGenius(shortSearchQuery, durationMs));
   if (geniusLines) {
-    lyricsCache.set(cacheKey, geniusLines);
-    return geniusLines;
+    const payload = { source: 'genius', lines: geniusLines };
+    await setCachedLyrics(cacheKey, payload);
+    return payload;
   }
 
-  // Helper for NetEase
   async function queryNetEase(q) {
     try {
       const neteaseRes = await fetch(`https://music.163.com/api/search/pc`, {
@@ -214,14 +216,13 @@ export async function fetchLyrics(track, spotifyToken = '') {
     return null;
   }
 
-  // 3. NetEase Cloud Music API
   const neteaseLines = (await queryNetEase(fullSearchQuery)) || (await queryNetEase(shortSearchQuery));
   if (neteaseLines) {
-    lyricsCache.set(cacheKey, neteaseLines);
-    return neteaseLines;
+    const payload = { source: 'netease', lines: neteaseLines };
+    await setCachedLyrics(cacheKey, payload);
+    return payload;
   }
 
-  // Helper for LRCLIB
   async function queryLRCLIB(q) {
     try {
       const searchRes = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
@@ -232,13 +233,13 @@ export async function fetchLyrics(track, spotifyToken = '') {
         if (Array.isArray(searchData) && searchData.length > 0) {
           const syncedMatched = searchData.find((item) => item.syncedLyrics && item.syncedLyrics.trim().length > 0);
           if (syncedMatched) {
-            return parseLRC(syncedMatched.syncedLyrics);
+            return { source: 'lrclib_synced', lines: parseLRC(syncedMatched.syncedLyrics) };
           }
           const plainMatched = searchData.find((item) => item.plainLyrics && item.plainLyrics.trim().length > 0);
           if (plainMatched) {
             const trackDuration = (plainMatched.duration ? plainMatched.duration * 1000 : 0) || durationMs;
             const timedLines = convertPlainLyricsToTimed(plainMatched.plainLyrics, trackDuration);
-            if (timedLines.length > 0) return timedLines;
+            if (timedLines.length > 0) return { source: 'lrclib_plain_auto_timed', lines: timedLines };
           }
         }
       }
@@ -246,15 +247,20 @@ export async function fetchLyrics(track, spotifyToken = '') {
     return null;
   }
 
-  // 4. LRCLIB Search
-  const lrclibLines = (await queryLRCLIB(fullSearchQuery)) || (await queryLRCLIB(shortSearchQuery));
-  if (lrclibLines) {
-    lyricsCache.set(cacheKey, lrclibLines);
-    return lrclibLines;
+  const lrclibResult = (await queryLRCLIB(fullSearchQuery)) || (await queryLRCLIB(shortSearchQuery));
+  if (lrclibResult) {
+    await setCachedLyrics(cacheKey, lrclibResult);
+    return lrclibResult;
   }
 
-  lyricsCache.set(cacheKey, null);
-  return null;
+  const emptyPayload = { source: 'none', lines: null };
+  await setCachedLyrics(cacheKey, emptyPayload);
+  return emptyPayload;
+}
+
+export async function fetchLyrics(track, spotifyToken = '') {
+  const result = await fetchLyricsWithSource(track, spotifyToken);
+  return result?.lines || null;
 }
 
 export function parseLRC(lrcText) {
@@ -291,19 +297,24 @@ export function parseLRC(lrcText) {
   return result;
 }
 
-export function getActiveLyricLine(parsedLines, currentMs, offsetMs = 0) {
-  if (!parsedLines || parsedLines.length === 0) return null;
+export function getActiveLyricIndex(parsedLines, currentMs, offsetMs = 0) {
+  if (!parsedLines || parsedLines.length === 0) return -1;
 
   const adjustedMs = currentMs + offsetMs;
-  let activeLine = null;
+  let activeIndex = -1;
 
   for (let i = 0; i < parsedLines.length; i++) {
     if (parsedLines[i].ms <= adjustedMs) {
-      activeLine = parsedLines[i];
+      activeIndex = i;
     } else {
       break;
     }
   }
 
-  return activeLine;
+  return activeIndex;
+}
+
+export function getActiveLyricLine(parsedLines, currentMs, offsetMs = 0) {
+  const index = getActiveLyricIndex(parsedLines, currentMs, offsetMs);
+  return index >= 0 ? parsedLines[index] : null;
 }

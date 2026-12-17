@@ -1,274 +1,348 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Discord Spotify Lyric Status - Synchronize Music to Discord</title>
-  <meta name="description" content="Synchronize live Spotify playback lyrics directly to your Discord status in real-time with smart balance timing.">
+  <title>LyricStatus - Sinkronisasi Lirik Spotify ke Status Discord</title>
+  <meta name="description" content="Sinkronkan lirik lagu Spotify secara langsung ke Custom Status Discord dengan sesi server Redis yang aman.">
   <link rel="icon" type="image/x-icon" href="/favicon.ico">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
   <link rel="icon" type="image/png" sizes="16x16" href="/favicon.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/logo.png">
-  <link rel="stylesheet" href="style.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;700&family=Outfit:wght@300;400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div id="toast-container" class="toast-container"></div>
-  <div class="glass-bg"></div>
-  <div class="glow-orb orb-1"></div>
-  <div class="glow-orb orb-2"></div>
+  <a href="#main-workspace" class="skip-link">Langsung ke area utama</a>
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
-  <div class="container">
-    <header class="app-header">
-      <div class="logo-box">
-        <img src="logo.jpg" alt="LyricStatus Logo" class="app-logo-img">
-        <div class="logo-text">
-          <h1>LyricStatus<span class="badge-live">LIVE</span></h1>
-          <p>Discord Spotify Lyrics Sync Engine</p>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-group">
+        <img src="logo.jpg" alt="Logo LyricStatus" width="44" height="44" fetchpriority="high" class="brand-logo">
+        <div class="brand-text">
+          <h1>LyricStatus</h1>
+          <p class="brand-subtitle">Sinkronisasi Lirik Spotify ke Status Discord</p>
         </div>
       </div>
-      <div id="user-profile-badge" class="profile-badge hidden">
-        <span id="user-status-dot" class="status-dot dot-online"></span>
-        <span id="user-name-text">Not Connected</span>
+
+      <div class="topbar-actions">
+        <div id="storage-badge" class="storage-pill" title="Lokasi penyimpanan token sesi">
+          <span id="storage-label">Memeriksa sesi...</span>
+        </div>
+
+        <button type="button" id="theme-toggle-btn" class="btn btn-ghost btn-icon-text" aria-label="Ganti tema tampilan" aria-pressed="false">
+          <svg id="theme-icon-sun" class="icon-svg hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg id="theme-icon-moon" class="icon-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <span id="theme-toggle-label">Mode Terang</span>
+        </button>
+
+        <button type="button" id="logout-all-btn" class="btn btn-danger-outline hidden">Akhiri Sesi</button>
       </div>
     </header>
 
-    <main class="main-content">
-      <!-- Setup Card -->
-      <section id="setup-section" class="card setup-card">
-        <div class="card-header">
-          <h2>🚀 Connect Your Accounts</h2>
-          <p>Easily connect your Discord Token & Spotify account to start live status lyrics.</p>
+    <div id="redis-warning-banner" class="alert-banner alert-banner-error hidden" role="alert">
+      <div class="alert-banner-content">
+        <strong>Konfigurasi Redis Diperlukan</strong>
+        <p>Server belum mendeteksi <code>UPSTASH_REDIS_REST_URL</code> dan <code>UPSTASH_REDIS_REST_TOKEN</code>. Token tidak disimpan di browser, jadi lengkapi variabel tersebut di Vercel Environment Variables terlebih dahulu.</p>
+      </div>
+    </div>
+
+    <main id="main-workspace" class="workspace-grid">
+      <!-- Primary Stage: Live Playback & Lyric Monitor -->
+      <section class="panel stage-panel" aria-labelledby="stage-heading">
+        <div class="panel-head">
+          <div>
+            <h2 id="stage-heading">Monitor Lirik Langsung</h2>
+            <p class="panel-desc">Pratinjau lagu aktif, baris lirik tersinkronisasi, dan status yang dikirim ke Discord.</p>
+          </div>
+          <span id="sync-engine-badge" class="state-chip state-idle">Berhenti</span>
         </div>
 
-        <div class="steps-grid">
-          <!-- Step 1: Discord Token -->
-          <div class="step-box">
-            <div class="step-number">1</div>
-            <div class="step-body">
-              <h3>Connect Discord Account</h3>
-              <p>Enter your Discord User Token to enable live status updates.</p>
-              <div class="input-group">
-                <input type="password" id="discord-token-input" placeholder="Paste your Discord User Token here..." autocomplete="off">
-                <button id="save-discord-token-btn" class="btn btn-secondary">Save</button>
-                <button id="clear-discord-token-btn" class="btn btn-danger hidden">Clear</button>
+        <div id="sync-error-box" class="inline-alert inline-alert-error hidden" role="alert">
+          <p id="sync-error-message">Terjadi kesalahan saat sinkronisasi.</p>
+          <button type="button" id="retry-sync-btn" class="btn btn-sm btn-secondary">Coba Lagi</button>
+        </div>
+
+        <!-- Now Playing Card -->
+        <div class="now-playing-card">
+          <div class="cover-frame" id="album-art-box">
+            <img id="album-art-img" class="album-art-img hidden" width="76" height="76" alt="Sampul album">
+            <svg id="album-art-placeholder" class="cover-placeholder-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+          </div>
+
+          <div class="track-meta">
+            <div class="track-meta-top">
+              <h3 id="track-title" class="track-title">Belum Ada Lagu Diputar</h3>
+              <span id="lyric-source-chip" class="source-chip hidden">LRCLIB</span>
+            </div>
+            <p id="track-artist" class="track-artist">Hubungkan akun Discord dan putar musik di Spotify untuk memulai.</p>
+
+            <div class="progress-row">
+              <span id="progress-current" class="mono-time">0:00</span>
+              <div class="progress-track" aria-hidden="true">
+                <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
               </div>
-              <div class="help-action-bar">
-                <small class="help-text">🔒 Tokens are stored safely in your local browser session.</small>
-                <button type="button" id="token-guide-btn" class="btn-help-link">❓ Cara Ambil Discord Token</button>
-              </div>
+              <span id="progress-total" class="mono-time">0:00</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Discord Custom Status Preview -->
+        <div class="status-preview-box">
+          <div class="status-preview-head">
+            <span class="field-eyebrow">Status Discord Saat Ini</span>
+            <span id="discord-presence-chip" class="presence-chip presence-offline">Belum Terhubung</span>
+          </div>
+          <p id="live-lyric-text" class="live-status-text">Menunggu sinkronisasi aktif.</p>
+        </div>
+
+        <!-- Synchronized Lyrics Feed (Empty / Loading / Active states) -->
+        <div class="lyrics-feed-shell" aria-label="Daftar lirik lagu">
+          <div id="lyrics-empty-state" class="lyrics-state-box">
+            <p id="lyrics-empty-title" class="state-title">Siap Memantau Lirik</p>
+            <p id="lyrics-empty-desc" class="state-sub">Sambungkan token Discord di panel kanan, lalu aktifkan Auto Sync atau tekan Sync Sekarang.</p>
+          </div>
+
+          <div id="lyrics-loading-state" class="lyrics-state-box hidden" aria-live="polite">
+            <p class="state-title">Memuat Data Sinkronisasi</p>
+            <p class="state-sub">Mengambil status pemutaran Spotify dan mencocokkan lirik dari server...</p>
+          </div>
+
+          <ul id="lyrics-lines-list" class="lyrics-lines-list hidden" aria-live="polite"></ul>
+        </div>
+
+        <!-- Controls Bar -->
+        <div class="controls-bar">
+          <div class="control-switch-wrap">
+            <label class="switch" for="toggle-sync-btn">
+              <input type="checkbox" id="toggle-sync-btn">
+              <span class="slider"></span>
+            </label>
+            <div class="switch-copy">
+              <label for="toggle-sync-btn" class="switch-label">Auto Status Sync</label>
+              <span class="switch-hint">Memperbarui status otomatis setiap 2 detik</span>
             </div>
           </div>
 
-          <!-- Step 2: Spotify Connect -->
-          <div class="step-box">
-            <div class="step-number">2</div>
-            <div class="step-body">
-              <h3>Connect Spotify Account</h3>
-              <p>Connect your Spotify account (Works with Free & Premium!).</p>
-              <button id="spotify-login-btn" class="btn btn-spotify">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.02 8.52-.6 11.64 1.32.42.18.48.66.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141 C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.18-1.2-.18-1.38-.72-.18-.6.18-1.2.72-1.38C8.88 5.88 15.96 6.12 20.4 8.76c.54.3.72 1.02.42 1.56-.3.42-1.02.6-1.56.36z"/></svg>
-                Connect with Spotify
-              </button>
+          <div class="control-actions-right">
+            <div class="offset-stepper">
+              <label for="offset-input" class="offset-label">Offset (ms)</label>
+              <div class="stepper-group">
+                <button type="button" id="offset-minus-btn" class="btn btn-step" aria-label="Kurangi offset 100 milidetik">-100</button>
+                <input type="number" id="offset-input" value="0" step="100" min="-10000" max="10000" aria-label="Timing offset dalam milidetik">
+                <button type="button" id="offset-plus-btn" class="btn btn-step" aria-label="Tambah offset 100 milidetik">+100</button>
+              </div>
             </div>
+
+            <button type="button" id="manual-sync-btn" class="btn btn-secondary">Sync Sekarang</button>
           </div>
         </div>
-      </section>
 
-      <!-- Consolidated Information & Lyrics Guide Dropdown Accordion -->
-      <section class="card notice-card notice-accordion-card">
-        <details class="notice-accordion">
-          <summary class="notice-summary">
-            <div class="summary-left">
-              <span class="notice-icon">💡</span>
-              <h3>Panduan & Informasi Penyedia Lirik (Klik Untuk Membuka)</h3>
-            </div>
-            <span class="accordion-arrow">▼</span>
+        <!-- Activity Log Drawer -->
+        <details class="log-drawer">
+          <summary class="log-drawer-summary">
+            <span>Catatan Aktivitas Server</span>
+            <span id="log-count-badge" class="log-count">0 baris</span>
           </summary>
-
-          <div class="accordion-content">
-            <!-- Part A: Provider & Account Info -->
-            <div class="info-section">
-              <h4 class="section-subtitle">🔑 Informasi Akun & Penyedia Lirik</h4>
-              <div class="notice-grid">
-                <div class="notice-item">
-                  <span class="notice-tag tag-free">🟢 FREE & PUBLIC (Tanpa Premium)</span>
-                  <p><strong>LRCLIB, NetEase & Database Publik:</strong> Bekerja 100% gratis untuk semua lagu yang tersedia di database publik tanpa butuh Spotify Premium!</p>
-                </div>
-                <div class="notice-item">
-                  <span class="notice-tag tag-premium">👑 LIRIK RESMI SERVER SPOTIFY</span>
-                  <p><strong>Direct Spotify Color-Lyrics:</strong> Ekstraksi lirik resmi langsung dari server Spotify (<code>spclient.wg.spotify.com</code>) membutuhkan langganan <strong>Spotify Premium Aktif</strong>.</p>
-                </div>
-                <div class="notice-item">
-                  <span class="notice-tag tag-tip">💡 TIP UNTUK LAGU INDIE</span>
-                  <p>Jika lagu indie belum ada di database publik, Anda bisa meng-upload file <code>.lrc</code> di <a href="https://lrclib.net" target="_blank" rel="noopener">LRCLIB.net</a> agar langsung ter-sync untuk semua orang!</p>
-                </div>
-              </div>
+          <div class="log-drawer-body">
+            <div class="log-toolbar">
+              <span class="log-hint">Menampilkan respons langsung dari endpoint backend.</span>
+              <button type="button" id="clear-console-btn" class="btn btn-sm btn-ghost">Bersihkan Log</button>
             </div>
-
-            <!-- Part B: Sync Speed Guide -->
-            <div class="info-section margin-top-section">
-              <h4 class="section-subtitle">⏱️ Cara Kerja Kecepatan & Jenis Lirik</h4>
-              <div class="sync-type-grid">
-                <div class="sync-type-box type-synced">
-                  <div class="type-badge">⚡ 1. Lirik Presisi Real-Time (Synced LRC)</div>
-                  <p><strong>Ciri-ciri:</strong> Lagu populer (Spotify Premium, NetEase, LRCLIB Synced).</p>
-                  <p><strong>Cara Kerja:</strong> Lirik akan berganti <strong>100% pas & presisi per detik</strong> mengikuti kata demi kata yang dinyanyikan penyanyi.</p>
-                </div>
-                <div class="sync-type-box type-paced">
-                  <div class="type-badge">⏱️ 2. Lirik Teks Otomatis (Auto-Paced Text)</div>
-                  <p><strong>Ciri-ciri:</strong> Lagu indie atau lagu dengan lirik teks biasa tanpa stempel waktu.</p>
-                  <p><strong>Cara Kerja:</strong> Sistem membagi baris lirik secara merata sepanjang durasi lagu. Lirik berganti secara otomatis per 3–5 detik dari awal sampai akhir lagu.</p>
-                </div>
-              </div>
-            </div>
-
-            <!-- Part C: Configuration Steps -->
-            <div class="info-section margin-top-section">
-              <h4 class="section-subtitle">⚙️ Tata Cara Konfigurasi Akun Discord & Spotify</h4>
-              <ol class="config-guide-steps">
-                <li><strong>1. Sambungkan Akun di Website:</strong> Pastikan Anda telah menyimpan Discord Token (Step 1) dan mengklik tombol Connect with Spotify (Step 2).</li>
-                <li><strong>2. Buka Aplikasi Discord:</strong> Jalankan aplikasi Discord di PC atau Web Browser Anda.</li>
-                <li><strong>3. Masuk ke User Settings:</strong> Klik ikon roda gigi <code>⚙️ User Settings</code> di pojok kiri bawah samping nama profil Anda.</li>
-                <li><strong>4. Buka Menu Connections:</strong> Pada panel menu sebelah kiri, gulir ke bawah dan klik menu <code>Connections</code> (Koneksi / Connected Apps).</li>
-                <li><strong>5. Hubungkan Spotify ke Discord:</strong> Klik ikon Spotify, lalu ikuti petunjuk login untuk mengizinkan integrasi Discord dengan Spotify.</li>
-                <li><strong>6. Aktifkan Tombol ON Status:</strong> Setelah terhubung, pastikan tombol <strong>"Display on profile"</strong> dan <strong>"Display Spotify as your status"</strong> diset ke posisi <strong>ON (Aktif)</strong>.</li>
-                <li><strong>7. Cek Status Profil Discord:</strong> Atur status Discord Anda menjadi <strong>Online 🟢</strong>, <strong>Idle 🌙</strong>, atau <strong>Do Not Disturb ⛔</strong>. <em>(Catatan: Jika status diset ke Invisible ⚪ / Offline, lirik otomatis dipause untuk menjaga privasi Anda)</em>.</li>
-                <li><strong>8. Putar Musik di Spotify:</strong> Buka aplikasi Spotify dan putar lagu favorit Anda.</li>
-                <li><strong>9. Pantau Log di Web Dashboard:</strong> Buka kembali Web Dashboard ini untuk melihat log aktivitas lirik running ticker secara real-time!</li>
-              </ol>
-            </div>
+            <div id="terminal-logs" class="terminal-logs" role="log" aria-live="polite"></div>
           </div>
         </details>
       </section>
 
-      <!-- Sync Status & Live Previewer Card -->
-      <section id="preview-section" class="card preview-card">
-        <div class="card-header">
-          <div class="header-status">
-            <h2>🎶 Live Sync Ticker</h2>
-            <span id="sync-engine-badge" class="badge-status badge-stopped">STOPPED</span>
-          </div>
-          <p>Real-time playback monitoring and lyric preview.</p>
-        </div>
-
-        <div class="preview-display">
-          <div class="now-playing-box">
-            <div class="album-art" id="album-art-box">
-              <span id="album-emoji">🎧</span>
+      <!-- Secondary Rail: Connections & Setup Guide -->
+      <aside class="side-rail" aria-label="Pengaturan koneksi dan panduan">
+        <!-- Discord Session Card -->
+        <section class="panel connection-panel" aria-labelledby="discord-heading">
+          <div class="panel-head-compact">
+            <div class="service-title-row">
+              <svg class="service-icon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/>
+              </svg>
+              <h2 id="discord-heading">Akun Discord</h2>
             </div>
-            <div class="track-info">
-              <h3 id="track-title">No Track Playing</h3>
-              <p id="track-artist">Play music on Spotify to start lyrics</p>
-              <div class="status-rules-box">
-                <span class="rule-tag rule-online">🟢 Online</span>
-                <span class="rule-tag rule-idle">🌙 Idle</span>
-                <span class="rule-tag rule-dnd">⛔ DND</span>
-                <span class="rule-tag rule-invisible">⚪ Invisible (Auto-Paused)</span>
+            <span id="discord-conn-tag" class="conn-tag conn-off">Belum Terhubung</span>
+          </div>
+
+          <!-- Disconnected Form -->
+          <form id="discord-connect-form" class="connect-form">
+            <p class="panel-desc">Token dikirim ke server dan disimpan dalam sesi Redis terpisah dari browser.</p>
+            <label for="discord-token-input" class="field-label">Discord User Token</label>
+            <div class="input-with-toggle">
+              <input type="password" id="discord-token-input" placeholder="Tempel Discord User Token..." autocomplete="off" required>
+              <button type="button" id="toggle-token-vis-btn" class="btn-input-eye" aria-label="Tampilkan token">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </button>
+            </div>
+            <div class="form-actions">
+              <button type="submit" id="save-discord-token-btn" class="btn btn-primary">Simpan ke Sesi Server</button>
+              <button type="button" id="token-guide-btn" class="btn btn-ghost">Cara Ambil Token</button>
+            </div>
+          </form>
+
+          <!-- Connected State -->
+          <div id="discord-connected-view" class="connected-card hidden">
+            <div class="connected-identity">
+              <img id="discord-avatar-img" class="avatar-img hidden" width="40" height="40" alt="Avatar Discord">
+              <div id="discord-avatar-fallback" class="avatar-fallback" aria-hidden="true">D</div>
+              <div>
+                <p id="discord-username-text" class="connected-name">Pengguna Discord</p>
+                <p id="discord-status-text" class="connected-sub">Status: Online</p>
               </div>
             </div>
+            <p class="security-note">Token tersimpan di sesi server, tidak pernah dimuat ke penyimpanan browser.</p>
+            <button type="button" id="clear-discord-token-btn" class="btn btn-danger-outline btn-full">Putuskan Discord</button>
           </div>
+        </section>
 
-          <div class="lyric-ticker-box">
-            <div class="ticker-label">CURRENT DISCORD STATUS:</div>
-            <div class="ticker-text" id="live-lyric-text">🎵 Waiting for Spotify playback...</div>
-          </div>
-        </div>
-
-        <!-- Terminal Console Logger Box -->
-        <div class="terminal-card">
-          <div class="terminal-header">
-            <div class="terminal-dots">
-              <span class="dot dot-red"></span>
-              <span class="dot dot-yellow"></span>
-              <span class="dot dot-green"></span>
+        <!-- Spotify OAuth Session Card -->
+        <section class="panel connection-panel" aria-labelledby="spotify-heading">
+          <div class="panel-head-compact">
+            <div class="service-title-row">
+              <svg class="service-icon service-icon-spotify" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.02 8.52-.6 11.64 1.32.42.18.48.66.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.18-1.2-.18-1.38-.72-.18-.6.18-1.2.72-1.38C8.88 5.88 15.96 6.12 20.4 8.76c.54.3.72 1.02.42 1.56-.3.42-1.02.6-1.56.36z"/>
+              </svg>
+              <h2 id="spotify-heading">Akun Spotify</h2>
             </div>
-            <div class="terminal-title">>_ ENGINE TERMINAL CONSOLE LOGS</div>
-            <button id="clear-console-btn" class="btn-clear">Clear Logs</button>
-          </div>
-          <div id="terminal-logs" class="terminal-logs">
-            <div class="log-line log-info">[ENGINE] Initializing Web LyricStatus Engine...</div>
-            <div class="log-line log-info">[SYSTEM] Ready to connect Discord & Spotify.</div>
-          </div>
-        </div>
-
-        <!-- Controls & Options -->
-        <div class="options-bar">
-          <div class="toggle-control">
-            <label class="switch">
-              <input type="checkbox" id="toggle-sync-btn">
-              <span class="slider round"></span>
-            </label>
-            <span class="control-label">Enable Auto Status Sync</span>
+            <span id="spotify-conn-tag" class="conn-tag conn-off">Opsional</span>
           </div>
 
-          <div class="offset-control">
-            <label for="offset-input">Timing Offset (ms):</label>
-            <input type="number" id="offset-input" value="0" step="100">
+          <div id="spotify-disconnected-view" class="connect-form">
+            <p class="panel-desc">Login lewat OAuth Spotify untuk membaca lagu serta sampul album secara langsung (mendukung Free dan Premium).</p>
+            <a id="spotify-login-btn" href="/api/spotify/login" class="btn btn-spotify btn-full">Login dengan Spotify</a>
           </div>
-        </div>
-      </section>
+
+          <div id="spotify-connected-view" class="connected-card hidden">
+            <div class="connected-identity">
+              <div class="avatar-fallback avatar-spotify" aria-hidden="true">S</div>
+              <div>
+                <p id="spotify-username-text" class="connected-name">Spotify User</p>
+                <p class="connected-sub">OAuth aktif di sesi server</p>
+              </div>
+            </div>
+            <button type="button" id="disconnect-spotify-btn" class="btn btn-danger-outline btn-full">Putuskan Spotify</button>
+          </div>
+        </section>
+
+        <!-- Rules & Guide Accordion -->
+        <section class="panel guide-panel" aria-labelledby="guide-heading">
+          <details class="guide-accordion">
+            <summary class="guide-summary">
+              <h2 id="guide-heading">Panduan Sumber Lirik dan Aturan Status</h2>
+              <svg class="chevron-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </summary>
+
+            <div class="guide-body">
+              <div class="guide-block">
+                <h3>Sumber Lirik dan Jenis Waktu</h3>
+                <ul class="guide-list">
+                  <li><strong>Gratis dan Publik:</strong> LRCLIB, NetEase, dan Genius bekerja untuk semua lagu yang tersedia tanpa Spotify Premium.</li>
+                  <li><strong>Lirik Resmi Spotify:</strong> Ekstraksi langsung dari endpoint Color-Lyrics Spotify memerlukan akun Spotify Premium aktif.</li>
+                  <li><strong>Lagu Indie:</strong> Anda dapat mengunggah file <code>.lrc</code> ke <a href="https://lrclib.net" target="_blank" rel="noopener noreferrer">LRCLIB.net</a> agar lirik ikut tersinkronisasi.</li>
+                  <li><strong>Auto-Paced Text:</strong> Lagu dengan lirik teks tanpa stempel waktu dibagi otomatis sepanjang durasi lagu.</li>
+                </ul>
+              </div>
+
+              <div class="guide-block">
+                <h3>Aturan Status Discord</h3>
+                <ul class="status-rules-list">
+                  <li><span class="dot-legend dot-online" aria-hidden="true"></span><strong>Online, Idle, DND:</strong> Sinkronisasi lirik berjalan normal.</li>
+                  <li><span class="dot-legend dot-invisible" aria-hidden="true"></span><strong>Invisible / Offline:</strong> Sinkronisasi dijeda otomatis untuk menjaga privasi.</li>
+                </ul>
+              </div>
+
+              <div class="guide-block">
+                <h3>Integrasi Spotify di Aplikasi Discord</h3>
+                <ol class="guide-ordered-list">
+                  <li>Buka Discord, masuk ke <strong>User Settings</strong> lalu pilih menu <strong>Connections</strong>.</li>
+                  <li>Hubungkan akun Spotify Anda ke Discord.</li>
+                  <li>Aktifkan <strong>Display on profile</strong> dan <strong>Display Spotify as your status</strong>.</li>
+                </ol>
+              </div>
+            </div>
+          </details>
+        </section>
+      </aside>
     </main>
 
     <footer class="app-footer">
-      <p>Built by AhmadDev02 • Universal Web Platform for Discord & Spotify</p>
+      <p>Dibangun oleh AhmadDev02. Platform Web Sinkronisasi Lirik Spotify ke Discord.</p>
     </footer>
   </div>
 
   <!-- Modal Panduan Ambil Discord Token -->
-  <div id="token-modal" class="modal-overlay hidden">
+  <div id="token-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="token-modal-title">
     <div class="modal-card">
       <div class="modal-header">
-        <h3>📖 Panduan Cara Mengambil Discord User Token</h3>
-        <button id="close-modal-btn" class="modal-close-btn">&times;</button>
+        <h2 id="token-modal-title">Cara Mengambil Discord User Token</h2>
+        <button type="button" id="close-modal-btn" class="modal-close-btn" aria-label="Tutup panduan">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
       </div>
       <div class="modal-body">
-        <ol class="guide-steps">
+        <ol class="modal-steps">
           <li>
-            <strong>1. Buka Discord di Web Browser Komputer</strong>
-            <p>Buka <a href="https://discord.com/app" target="_blank" rel="noopener">https://discord.com/app</a> di Chrome, Edge, Brave, atau Firefox dan pastikan Anda sudah login ke akun Discord Anda.</p>
+            <strong>1. Buka Discord Web di Browser</strong>
+            <p>Masuk ke <a href="https://discord.com/app" target="_blank" rel="noopener noreferrer">discord.com/app</a> dan pastikan akun Anda sudah login.</p>
           </li>
           <li>
-            <strong>2. Buka Developer Tools (Inspect Element)</strong>
-            <p>Tekan tombol keyboard <kbd>F12</kbd> (atau <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd> di Windows / <kbd>Cmd</kbd> + <kbd>Option</kbd> + <kbd>I</kbd> di Mac).</p>
+            <strong>2. Buka Developer Tools</strong>
+            <p>Tekan <kbd>F12</kbd>, atau <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd> (Windows), atau <kbd>Cmd</kbd>+<kbd>Option</kbd>+<kbd>I</kbd> (Mac).</p>
           </li>
           <li>
-            <strong>3. Buka Tab Network & Pilih "Fetch/XHR"</strong>
-            <p>Pada panel Developer Tools di sebelah kanan/bawah, klik tab menu <strong>Network</strong>, lalu klik tombol filter <strong>Fetch/XHR</strong> di bawahnya.</p>
+            <strong>3. Pilih Tab Network dan Filter "@me"</strong>
+            <p>Klik tab <strong>Network</strong>, pilih filter <strong>Fetch/XHR</strong>, lalu ketik <code>@me</code> di kolom pencarian.</p>
           </li>
           <li>
-            <strong>4. Filter & Ketik "@me"</strong>
-            <p>Pada kotak pencarian (Filter) di tab Network, ketik <code>@me</code>.</p>
+            <strong>4. Muat Ulang Halaman</strong>
+            <p>Tekan <kbd>F5</kbd> atau <kbd>Cmd</kbd>+<kbd>R</kbd> dengan panel Developer Tools tetap terbuka.</p>
           </li>
           <li>
-            <strong>5. Refresh Halaman Web</strong>
-            <p>Tekan tombol <kbd>F5</kbd> (atau <kbd>Ctrl</kbd> + <kbd>R</kbd> / <kbd>Cmd</kbd> + <kbd>R</kbd>) untuk merefresh halaman Discord, <strong>dengan syarat Developer Tools jangan ditutup</strong>.</p>
-          </li>
-          <li>
-            <strong>6. Klik "{}" @me & Salin Kode "Authorization"</strong>
-            <p>Pilih baris berikon kurung kurawal <code>{}</code> <code>@me</code> (misalnya <code>quests/@me</code>) &gt; pilih tab <strong>Headers</strong> &gt; gulir ke bagian <strong>Request Headers</strong>. Salin seluruh kode acak di sebelah <code>authorization:</code>!</p>
+            <strong>5. Salin Header "authorization"</strong>
+            <p>Klik baris request <code>@me</code> (misalnya <code>quests/@me</code>), buka tab <strong>Headers</strong>, gulir ke <strong>Request Headers</strong>, lalu salin nilai di sebelah <code>authorization:</code>.</p>
           </li>
         </ol>
         <div class="modal-warning-box">
-          ⚠️ <strong>PERINGATAN KEAMANAN:</strong> Jangan pernah memberikan Discord Token Anda kepada siapapun! Token di aplikasi ini disimpan 100% aman di memori browser Anda sendiri.
+          <strong>Peringatan Keamanan:</strong> Jangan pernah membagikan token Discord Anda ke pihak lain. Di aplikasi ini token disimpan di sesi server Redis dan tidak ditulis ke penyimpanan browser.
         </div>
       </div>
+    </div>
   </div>
 
-  <!-- Custom Alert Dialog Modal -->
+  <!-- Custom Confirm / Alert Dialog -->
   <div id="custom-alert-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="custom-alert-title">
-    <div class="modal-card custom-alert-card">
-      <div class="custom-alert-content">
-        <div id="custom-alert-icon-box" class="custom-alert-icon-box info">
-          <span id="custom-alert-icon">ℹ️</span>
-        </div>
-        <h3 id="custom-alert-title">Pemberitahuan</h3>
-        <p id="custom-alert-message">Pesan alert...</p>
+    <div class="modal-card modal-card-sm">
+      <div class="modal-header">
+        <h2 id="custom-alert-title">Pemberitahuan</h2>
       </div>
-      <div class="custom-alert-actions">
-        <button id="custom-alert-ok-btn" class="btn alert-ok-btn">OK</button>
+      <div class="modal-body">
+        <p id="custom-alert-message" class="alert-modal-message">Pesan</p>
+        <div class="alert-modal-actions">
+          <button type="button" id="custom-alert-ok-btn" class="btn btn-primary btn-full">Tutup</button>
+        </div>
       </div>
     </div>
   </div>
